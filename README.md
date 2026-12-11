@@ -33,7 +33,7 @@ python sdk.py build --machine ../mymachine --extension ../opxy-dev/extension --s
 ```
 
 `python sdk.py test --extension ../opxy-dev/extension` runs its host tests. It needs an Open-XY SDK with the
-`host_message` event.
+`host_message` event: [trappar/open-xy](https://github.com/trappar/open-xy) `staging` until it reaches upstream.
 
 ## Commands
 
