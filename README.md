@@ -2,7 +2,16 @@
 
 Developer mod for Open-XY on the OP-XY: screenshots, keys, notes, state and stats over USB, so a mod's whole device test loop runs with no hands.
 
-This first piece is the host command line `opxy-dev`. It drives a running OP-XY OS over its USB MIDI port: pick a track's synth engine, play a note, press keys. It uses messages the stock OS already understands, so it works on any OP-XY that is running its OS (stock 1.2.1 or an Open-XY build) and needs no firmware change. It works with or without XY Forever installed.
+It has two parts:
+
+- the host command line `opxy-dev`, which drives a running OP-XY OS over its USB MIDI port: pick a track's synth engine,
+  play a note, press keys, take a screenshot;
+- the dev mod itself, an [Open-XY extension](https://github.com/etcetc000/open-xy/blob/staging/docs/extensions.md) in
+  [`extension/`](extension), which answers the computer's requests on the device. Only `screenshot` needs it: `synth`,
+  `note` and `key` use messages the stock OS already understands, so they work on any OP-XY running its OS (stock 1.2.1
+  or an Open-XY build).
+
+Everything works with or without XY Forever installed.
 
 ## Install
 
@@ -14,13 +23,33 @@ uv tool install git+https://github.com/trappar/opxy-dev     # or: pipx install g
 
 From a checkout: `uv sync`, then `uv run opxy-dev ...`. Tests: `uv run pytest`.
 
+## Put the dev mod in your build
+
+Build your firmware with Open-XY, adding the extension beside your machine (Open-XY's
+[build guide](https://github.com/etcetc000/open-xy/blob/staging/docs/build.md)):
+
+```sh
+python sdk.py build --machine ../mymachine --extension ../opxy-dev/extension --stock-os "STOCK" --out ../builds/mine-001
+```
+
+`python sdk.py test --extension ../opxy-dev/extension` runs its host tests. It needs an Open-XY SDK with the
+`host_message` event: [trappar/open-xy](https://github.com/trappar/open-xy) `staging` until it reaches upstream.
+
 ## Commands
 
 ```sh
 opxy-dev synth --track 1 --engine organ        # tracks 1-8; organ epiano prism hardsync dissolve axis wavetable simple
 opxy-dev note --channel 1 --note 60 [--velocity 100] [--seconds 0.5]
 opxy-dev key --key KSeq --key KStep3 [--seconds 0.1]
+opxy-dev screenshot shot.png                    # needs the dev mod in the build
 ```
+
+- `screenshot` saves what the OP-XY's screen shows as a 480 x 216 PNG, whatever page is up (stock or a mod's). It takes
+  about a quarter of a second. The dev mod reads the frame the OS finished drawing last; audio and the UI keep running
+  while it is read. Each request (te-serial type `0xd0`, payload: the first pixel as a little-endian `u32`) is answered
+  with that index, the width and height (`u16` each) and up to 120 RGB565 pixels, row by row from the top left; the host
+  keeps 16 requests in flight and asks again for any answer that is late. On a build without the dev mod the OS answers
+  the ping but not the request, and it fails within 1.5 s.
 
 - `synth` sends the stock OS's own SET_SYNTH_ENGINE (te-serial type `0xbe`, payload `[track index, engine number]`).
   Only the stock synth engines are accepted: the OS indexes its engine table without a bound check. The OS applies the
@@ -39,8 +68,11 @@ message after opening a port can be slow or lost).
 
 ## Known limits
 
-- Keys: the commands are acknowledged by the OS, but the page a key leads to is not read back over USB; check by ear or by eye.
-- Add-ons for screenshots, state and stats are planned in this repository.
+- `screenshot` reads the screen in parts, so an animation that moves while it is read (about a quarter of a second)
+  can show parts of two frames.
+- On macOS, python-rtmidi sometimes aborts while creating its MIDI client (CoreMIDI error -304) when commands start in
+  quick succession; run the command again.
+- Add-ons for state and stats are planned in this repository.
 
 ## Licence
 

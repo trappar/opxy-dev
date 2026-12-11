@@ -1,10 +1,12 @@
-"""Drive a running stock OP-XY OS over its USB MIDI port: pick a track's synth engine, play notes, press keys.
+"""Drive a running stock OP-XY OS over its USB MIDI port: pick a track's synth engine, play notes, press keys,
+and (with the dev mod in the build) take a screenshot.
 
 Copyright (c) 2026 Open-XY contributors, MIT (see LICENSE); ported from Open-XY tooling/os_control.py.
 
     opxy-dev synth --track 1 --engine organ
     opxy-dev note --channel 1 --note 60 [--velocity 100] [--seconds 0.5]
     opxy-dev key --key KSeq [--key KPlay ...] [--seconds 0.1]
+    opxy-dev screenshot shot.png   (screen.py)
 
 Requires python-rtmidi (a dependency of this package).
 
@@ -161,6 +163,24 @@ def confirm(ports, sleep, clock=time.monotonic):
     raise RuntimeError(f'The OS did not answer within {REPLY_SECONDS:g} s; what was sent may not have arrived')
 
 
+def take_screenshot(parser, args, open_ports, sleep, clock):
+    from . import screen
+    try:
+        started = clock()
+        ports = open_ports()
+        try:
+            confirm(ports, sleep, clock)
+            width, height, pixels = screen.screenshot(ports, frame, _sequence, replies, sleep, clock)
+        finally:
+            ports.close()
+        with open(args.out, 'wb') as out:
+            out.write(screen.png(width, height, pixels))
+    except (ValueError, RuntimeError, OSError) as error:
+        parser.exit(1, 'FAIL: ' + str(error) + '\n')
+    print(f'SAVED: {args.out} ({width}x{height}) in {clock() - started:.2f} s')
+    return 0
+
+
 def main(argv=None, open_ports=Ports, sleep=time.sleep, clock=time.monotonic):
     parser = argparse.ArgumentParser(prog='opxy-dev', description='Drive a running OP-XY OS over USB MIDI')
     commands = parser.add_subparsers(dest='command', required=True)
@@ -172,10 +192,14 @@ def main(argv=None, open_ports=Ports, sleep=time.sleep, clock=time.monotonic):
     p.add_argument('--note', type=int, default=60, help='MIDI note 0-127 (default 60)')
     p.add_argument('--velocity', type=int, default=100, help='1-127 (default 100)')
     p.add_argument('--seconds', type=float, default=0.5, help='time between note on and note off (default 0.5)')
+    p = commands.add_parser('screenshot', help="Save the OP-XY's screen as a PNG (needs the dev mod in the build)")
+    p.add_argument('out', help='PNG file to write')
     p = commands.add_parser('key', help='Press and release OP-XY keys on the running OS, in the order given')
     p.add_argument('--key', action='append', required=True, help='stock key name, e.g. KSeq, KPlay, KStep3, KTrack2')
     p.add_argument('--seconds', type=float, default=0.1, help='time between key events (default 0.1)')
     args = parser.parse_args(argv)
+    if args.command == 'screenshot':
+        return take_screenshot(parser, args, open_ports, sleep, clock)
     after = []
     try:
         if args.command == 'synth':
