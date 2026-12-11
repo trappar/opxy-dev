@@ -1,0 +1,149 @@
+"""opxy-dev synth/note/key: the bytes sent to a running OS, checked against the stock receiver's rules."""
+import contextlib
+import io
+import unittest
+
+from opxy_dev import control as os_control
+from opxy_dev.framing import HEAD, cobs, crc, pack, unpack, uncobs
+
+
+def received(message):
+    """What the stock OS's te-serial receiver hands its MIDI command handler: route, sequence, type, payload."""
+    assert message[:6] == HEAD and message[-1] == 0xf7 and all(x < 0x80 for x in message[6:-1])
+    wire = unpack(message[6:-1])
+    assert wire[-1] == 0 and 0 not in wire[:-1]
+    body = uncobs(wire[:-1])
+    assert crc(body[:-1]) == body[-1] and body[3] == len(body) - 5
+    return body[0], body[1], body[2], body[4:-1]
+
+
+def from_os(route, kind, payload, sequence=0, damage=0):
+    """A te-serial frame as the OS sends it (damage: XORed into its CRC)."""
+    body = bytes([route, sequence, kind, len(payload), *payload])
+    return HEAD + pack(cobs(body + bytes([crc(body) ^ damage])) + b'\x00') + b'\xf7'
+
+
+PONG = from_os(0x12, 6, b'\x40')
+
+
+class FakePorts:
+    """The OP-XY's ports; the OS answers each ping with type 6 on route 0x12 unless answer is False."""
+
+    def __init__(self, answer=True):
+        self.sent, self.inbox, self.closed, self.answer = [], [], False, answer
+
+    def send(self, message):
+        self.sent.append(bytes(message))
+        if self.answer and message[:6] == HEAD and received(message)[2] == 5:
+            self.inbox += [bytes([0x90, 1, 1]), from_os(0x12, 6, b'\x40', damage=1), from_os(0x12, 10, b'x'), PONG]
+
+    def receive(self):
+        return self.inbox.pop(0) if self.inbox else None
+
+    def close(self):
+        self.closed = True
+
+
+class Clock:
+    def __init__(self):
+        self.now = 0.0
+
+    def __call__(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
+class OsControlTest(unittest.TestCase):
+    def test_synth_message(self):
+        # The exact bytes the OS took as "track 1: organ" on a device (stock 1.2.1).
+        self.assertEqual(os_control.synth_message(1, 'organ', 0).hex(), 'f00020762166080221033e020306012200f7')
+        for track in range(1, 9):
+            for name, number in os_control.SYNTH_ENGINES.items():
+                self.assertEqual(received(os_control.synth_message(track, name, 300)),
+                                 (0x21, 300 & 0xff, 0xbe, bytes([track - 1, number])))
+
+    def test_synth_refuses_what_stock_does_not_check(self):
+        for track, engine in [(0, 'organ'), (9, 'organ'), (1, 'sampler'), (1, 'none'), (1, 'Organ')]:
+            with self.assertRaises(ValueError):
+                os_control.synth_message(track, engine, 0)
+
+    def test_note_messages(self):
+        self.assertEqual(os_control.note_messages(1, 60, 100), (bytes([0x90, 60, 100]), bytes([0x80, 60, 0])))
+        self.assertEqual(os_control.note_messages(16, 127, 1)[0], bytes([0x9f, 127, 1]))
+        for args in [(0, 60, 100), (17, 60, 100), (1, 128, 100), (1, 60, 0)]:
+            with self.assertRaises(ValueError):
+                os_control.note_messages(*args)
+
+    def test_key_messages(self):
+        # The stock enum: 27 is KC4, 45 KPlay, 49 KShift, 50 KStep1, 65 KStep16, 66 is KeyCount.
+        self.assertEqual({k: os_control.KEYS[k] for k in ('KTrack1', 'KEncClick4', 'KSound1', 'KSeq', 'KC4', 'KRec',
+                                                           'KPlay', 'KShift', 'KStep1', 'KStep16')},
+                         dict(KTrack1=0, KEncClick4=7, KSound1=8, KSeq=16, KC4=27, KRec=44, KPlay=45, KShift=49,
+                              KStep1=50, KStep16=65))
+        self.assertEqual(sorted(os_control.KEYS.values()), list(range(66)))
+        self.assertEqual(os_control.key_messages('play'), (bytes([0xb0, 50, 127]), bytes([0xb0, 50, 0])))
+        self.assertEqual(os_control.key_messages('KStep16', 3), (bytes([0xb2, 70, 127]), bytes([0xb2, 70, 0])))
+        self.assertEqual(os_control.remote_message(True).hex(), 'f000207621' + '7001f7')
+        self.assertEqual(os_control.remote_message(False).hex(), 'f000207621' + '7000f7')
+        with self.assertRaises(ValueError):
+            os_control.key_messages('KNope')
+
+    def test_key_command_uses_remote_mode_between_pings(self):
+        code, ports, waits = self.run_main(['key', '--key', 'KSeq', '--key', 'step3', '--seconds', '0.2'])
+        self.assertEqual(code, 0)
+        kinds = [received(x)[2] if x[:6] == HEAD else x for x in ports.sent]
+        self.assertEqual(kinds, [5, os_control.remote_message(True), bytes([0xb0, 21, 127]), bytes([0xb0, 21, 0]),
+                                 bytes([0xb0, 57, 127]), bytes([0xb0, 57, 0]), os_control.remote_message(False), 5])
+        self.assertEqual(waits.count(0.2), 4)
+        code, ports, _ = self.run_main(['key', '--key', 'KSeq', '--key', 'nope'])
+        self.assertEqual((code, ports.sent), (1, []))
+
+    def run_main(self, argv, ports=None):
+        ports, clock, waits = ports or FakePorts(), Clock(), []
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            try:
+                code = os_control.main(argv, open_ports=lambda: ports, sleep=lambda s: (waits.append(s), clock.sleep(s)),
+                                       clock=clock)
+            except SystemExit as e:
+                code = e.code
+        return code, ports, waits
+
+    def test_commands_end_with_a_ping_and_wait_for_its_answer(self):
+        code, ports, _ = self.run_main(['synth', '--track', '2', '--engine', 'simple'])
+        self.assertEqual(code, 0)
+        self.assertEqual([received(x)[2:] for x in ports.sent], [(5, b''), (0xbe, bytes([1, 32])), (5, b'')])
+        self.assertTrue(ports.closed)
+        code, ports, waits = self.run_main(['note', '--channel', '3', '--note', '64', '--seconds', '1.5'])
+        self.assertEqual(ports.sent[1:3], [bytes([0x92, 64, 100]), bytes([0x82, 64, 0])])
+        self.assertEqual([received(ports.sent[i])[2] for i in (0, 3)], [5, 5])
+        self.assertEqual(waits, [1.5])
+
+    def test_no_answer_fails_within_the_bound(self):
+        code, ports, waits = self.run_main(['synth', '--track', '1', '--engine', 'organ'], FakePorts(answer=False))
+        self.assertEqual(code, 1)
+        self.assertTrue(ports.closed)
+        self.assertEqual(len(ports.sent), 1)  # nothing that matters is sent over a link that does not answer
+        self.assertLessEqual(sum(waits), os_control.REPLY_SECONDS + 0.01)
+
+    def test_replies(self):
+        pending = bytearray()
+        self.assertEqual(os_control.replies(PONG, pending), [(0x12, 6, b'\x40')])
+        self.assertEqual(os_control.replies(bytes([0x90, 60, 1]), pending), [])
+        self.assertEqual(os_control.replies(from_os(0x12, 6, b'\x40', damage=1), pending), [])
+        split = PONG[6:-1]
+        self.assertEqual(os_control.replies(HEAD + split[:8] + b'\xf7', pending), [])  # a frame split across messages
+        self.assertEqual(os_control.replies(HEAD + split[8:] + b'\xf7', pending), [(0x12, 6, b'\x40')])
+
+    def test_new_sequence_each_message(self):
+        first, second = (received(os_control.synth_message(1, 'prism', next(os_control._sequence)))[1] for _ in '12')
+        self.assertNotEqual(first, second)
+
+    def test_bad_values_send_nothing(self):
+        code, ports, _ = self.run_main(['note', '--channel', '17'])
+        self.assertEqual((code, ports.sent), (1, []))
+
+
+if __name__ == '__main__':
+    unittest.main()
