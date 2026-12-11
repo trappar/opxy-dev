@@ -48,8 +48,8 @@ opxy-dev screenshot shot.png                    # needs the dev mod in the build
   about a quarter of a second. The dev mod reads the frame the OS finished drawing last; audio and the UI keep running
   while it is read. Each request (te-serial type `0xd0`, payload: the first pixel as a little-endian `u32`) is answered
   with that index, the width and height (`u16` each) and up to 120 RGB565 pixels, row by row from the top left; the host
-  keeps 16 requests in flight and asks again for any answer that is late. On a build without the dev mod it fails
-  after 30 s, as the OS answers nothing.
+  keeps 16 requests in flight and asks again for any answer that is late. On a build without the dev mod the OS answers
+  the ping but not the request, and it fails within 1.5 s.
 
 - `synth` sends the stock OS's own SET_SYNTH_ENGINE (te-serial type `0xbe`, payload `[track index, engine number]`).
   Only the stock synth engines are accepted: the OS indexes its engine table without a bound check. The OS applies the

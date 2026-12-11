@@ -62,12 +62,28 @@ class ScreenTest(unittest.TestCase):
         self.assertEqual(device.requests.count(120 * 50), 2)  # asked again after the timeout
         self.assertEqual(len(device.requests), -(-WIDTH * HEIGHT // 120) + 1)
 
-    def test_no_dev_mod_times_out(self):
-        class Silent(FakeDevMod):
+    def test_no_dev_mod_fails_fast(self):
+        class NoDevMod(FakeDevMod):  # the OS ignores the screen request
             def send(self, message):
-                pass
-        with self.assertRaises(RuntimeError):
-            self.take(Silent())
+                if received(message)[2] != screen.SCREEN:
+                    super().send(message)
+        device, clock = NoDevMod(), Clock()
+        with self.assertRaisesRegex(RuntimeError, "dev mod isn't in this build"):
+            screen.screenshot(device, control.frame, itertools.count(), control.replies, clock.sleep, clock)
+        self.assertLess(clock(), 2)
+        self.assertEqual(device.requests, [])
+
+    def test_answers_that_stop_coming_time_out(self):
+        class Stalls(FakeDevMod):  # answers the first request, then nothing
+            def send(self, message):
+                if not self.requests:
+                    super().send(message)
+                else:
+                    self.requests.append(None)
+        clock = Clock()
+        with self.assertRaisesRegex(RuntimeError, 'did not arrive'):
+            screen.screenshot(Stalls(), control.frame, itertools.count(), control.replies, clock.sleep, clock)
+        self.assertGreater(clock(), screen.FIRST_SECONDS)
 
     def test_png_colours(self):
         data = screen.png(2, 1, struct.pack('<2H', 0xffff, 0xf800))

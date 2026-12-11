@@ -11,7 +11,8 @@ import zlib
 SCREEN = 0xd0
 WINDOW = 16           # requests in flight
 RETRY_SECONDS = 0.5   # ask again for an answer that has not come back by then
-SECONDS = 30.0        # bound on the whole screenshot
+FIRST_SECONDS = 1.5   # no first answer by then: the build has no dev mod (the OS ignores the request)
+SECONDS = 10.0        # bound on the whole screenshot (it takes about a quarter of a second)
 
 
 def request(first, sequence, frame):
@@ -41,16 +42,20 @@ def png(width, height, rgb565):
 
 
 def screenshot(ports, frame, sequence, replies, sleep, clock):
-    """The screen's pixels: (width, height, row-major RGB565 bytes). Raises RuntimeError on timeout."""
-    deadline = clock() + SECONDS
+    """The screen's pixels: (width, height, row-major RGB565 bytes). Raises RuntimeError on timeout.
+    Confirm the OS answers (ping) first, so that silence here means no dev mod."""
+    started = clock()
+    deadline = started + SECONDS
     pending = bytearray()
     got, asked = {}, {}   # first pixel -> its pixel bytes; first pixel -> when it was last asked for
     size = per = None     # (width, height); pixels per answer
     todo = [0]
     while True:
         now = clock()
+        if per is None and now - started > FIRST_SECONDS:
+            raise RuntimeError("The OS answers but not the screen request: the dev mod isn't in this build")
         if now > deadline:
-            raise RuntimeError(f'The screen did not arrive within {SECONDS:g} s (is the dev mod in this build?)')
+            raise RuntimeError(f'The screen did not arrive within {SECONDS:g} s')
         for first in [f for f, t in asked.items() if now - t > RETRY_SECONDS]:
             del asked[first]
             todo.insert(0, first)
