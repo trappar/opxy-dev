@@ -37,6 +37,9 @@ from .framing import HEAD, cobs, crc, pack, uncobs, unpack
 ROUTE = 0x21  # The stock MIDI command handler's route (tools/benchmark.py VERIFIED_BENCHMARK_ROUTE)
 SET_SYNTH_ENGINE = 0xbe
 REMOTE = HEAD[:5] + b'\x70'  # SysEx F0 00 20 76 21 70 [1|0] F7: the OS's MIDI remote mode on or off
+# The OS honours it only when it started with its developer marker, the file op1.dev at the top of its storage
+# (/yaffs2/op1.dev): the GUI's start-up sets the flag (8c0b8634) that the remote-mode SysEx handler (8d576ee6) checks.
+# Without the marker the control changes below reach the track as plain MIDI instead.
 KEY_CC_OFFSET = 5  # In remote mode, control change number n >= 5 is key n - 5: value 127 presses, 0 releases
 PING, PING_REPLY, REPLY_ROUTE = 5, 6, 0x12  # The OS answers on the reverse route
 REPLY_SECONDS = 3.0  # Bound on waiting for the ping's answer
@@ -44,9 +47,13 @@ REPLY_SECONDS = 3.0  # Bound on waiting for the ping's answer
 # STOCK). Sample, drum and MIDI engines (sampler 2, drum 3, drumline 4, midi 29, multisampler 30) are left out.
 SYNTH_ENGINES = {'organ': 6, 'epiano': 7, 'prism': 18, 'hardsync': 19, 'dissolve': 20, 'axis': 22,
                  'wavetable': 31, 'simple': 32}
-# The stock key enum (docs/hardware/os-midi.md): KTrack1..4 are 0..3, encoder clicks 4..7, KSound1..8 8..15, then these.
+# The stock 1.2.1 key enum, as its name table (0x840acac8) lists it and the UI's key switch (8c092628) numbers it:
+# KHelp..KMixer 0..5, KTrack1..4 6..9, encoder clicks 10..13, KSound1..8 14..21, then these, KStep16 71; 72 is
+# KeyCount. Remote mode passes key n - 5 on unchanged (8d58e3c0). On the OP-XY, KSynth and KDrum open the instrument
+# and auxiliary tracks, KSound1..8 are the track keys and KEncClick1 confirms a list.
 KEYS = {name: number for number, name in enumerate(
-    [f'KTrack{i}' for i in range(1, 5)] + [f'KEncClick{i}' for i in range(1, 5)] + [f'KSound{i}' for i in range(1, 9)]
+    ['KHelp', 'KTempo', 'KSynth', 'KDrum', 'KTape', 'KMixer'] + [f'KTrack{i}' for i in range(1, 5)]
+    + [f'KEncClick{i}' for i in range(1, 5)] + [f'KSound{i}' for i in range(1, 9)]
     + ['KSeq', 'KMic', 'KUsb', 'KBar'] + ['KF3', 'KFs3', 'KG3', 'KGs3', 'KA3', 'KAs3', 'KB3', 'KC4', 'KCs4', 'KD4',
                                           'KDs4', 'KE4', 'KF4', 'KFs4', 'KG4', 'KGs4', 'KA4', 'KAs4', 'KB4', 'KC5',
                                           'KCs5', 'KD5', 'KDs5', 'KE5']

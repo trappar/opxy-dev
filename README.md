@@ -55,11 +55,20 @@ opxy-dev screenshot shot.png                    # needs the dev mod in the build
   Only the stock synth engines are accepted: the OS indexes its engine table without a bound check. The OS applies the
   change a moment after it is acknowledged (usually within a second) and saves it with the project, like a change made by hand.
 - `note` sends a plain MIDI note on, waits `--seconds`, then a note off. The OS plays it on the track listening to that channel.
-- `key` presses and releases keys by their stock names, in the order given (`KTrack1..4`, `KEncClick1..4`, `KSound1..8`,
-  `KSeq`, `KMic`, `KUsb`, `KBar`, `KF3`..`KE5`, `KRec`, `KPlay`, `KStop`, `KLeft`, `KRight`, `KShift`, `KStep1..16`; case
-  does not matter and the leading `K` is optional). It switches on the OS's MIDI remote mode (SysEx `F0 00 20 76 21 70 01 F7`),
-  sends control change `key + 5` on channel 1 with value 127 and then 0 for each key, and switches remote mode off again so
-  notes play afterwards. (The te-serial key message, type `0xbb`, queues the key without waking the OS.)
+- `key` presses and releases keys by their stock names, in the order given (`KHelp`, `KTempo`, `KSynth`, `KDrum`,
+  `KTape`, `KMixer`, `KTrack1..4`, `KEncClick1..4`, `KSound1..8`, `KSeq`, `KMic`, `KUsb`, `KBar`, `KF3`..`KE5`, `KRec`,
+  `KPlay`, `KStop`, `KLeft`, `KRight`, `KShift`, `KStep1..16`; case does not matter and the leading `K` is optional). On
+  the OP-XY, `KSynth` and `KDrum` open the instrument and auxiliary tracks, `KSound1..8` are the track keys and
+  `KEncClick1` confirms a list. It switches on the OS's MIDI remote mode (SysEx `F0 00 20 76 21 70 01 F7`), sends
+  control change `key + 5` on channel 1 with value 127 and then 0 for each key (the key's number in the stock key enum,
+  `KHelp` 0 to `KStep16` 71), and switches remote mode off again so notes play afterwards. (The te-serial key message,
+  type `0xbb`, queues the key without waking the OS.)
+
+  **`key` needs the OS's developer marker:** an empty file `op1.dev` at the top of the OP-XY's storage, next to
+  `os.ldr` (copy it over MTP, or `xyf-host put op1.dev /yaffs2/op1.dev` with XY Forever). The OS reads it once at start-up
+  and honours remote mode only when it is there; without it the key messages reach the current track as plain MIDI
+  control changes and no key is pressed. The marker also shows a small developer readout in the bottom-left corner of
+  the screen, which screenshots include. Delete the file to turn it off.
 
 The stock OS never acknowledges these messages, so every command first pings the OS (te-serial type `5`, answered with type `6`),
 sends its messages, and pings again. `RECEIVED` is printed only once the closing ping is answered, which means the OS has
