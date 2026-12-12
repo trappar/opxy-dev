@@ -5,8 +5,9 @@ Copyright (c) 2026 Open-XY contributors, MIT (see LICENSE); ported from Open-XY 
 
     opxy-dev synth --track 1 --engine organ
     opxy-dev note --channel 1 --note 60 [--velocity 100] [--seconds 0.5]
-    opxy-dev key --key KSeq [--key KPlay ...] [--seconds 0.1]
+    opxy-dev key --key KSeq [--key KShift+KPlay ...] [--seconds 0.1]
     opxy-dev screenshot shot.png   (screen.py)
+    opxy-dev state [--patches]     (state.py)
 
 Requires python-rtmidi (a dependency of this package).
 
@@ -19,16 +20,18 @@ new sequence number. note sends plain MIDI note on, then note off, on one channe
 listening to that channel. Nothing here writes files; an engine change is project state, which the OS saves
 like a change made by hand.
 
-The OS never acknowledges these messages and keeps no state per sequence number. Its te-serial receiver hands frames
-to the MIDI command handler in arrival order, the ping (type 5) included, and answers a ping with type 6 on route
-0x12. So each command starts and ends with a ping and waits for each answer: the first proves the link is up before
-anything that matters is sent, the last that everything sent before it has reached the handler. On macOS the first
-message after opening a port took up to 0.45 s to arrive or was lost when ports were opened in quick succession, and
-closing the port right after sending lost changes. The OS applies an engine change on its own worker after that,
-usually within a second (no reply on USB says when).
+The OS never acknowledges these messages and keeps no state per sequence number. Its te-serial receiver hands frames to
+the MIDI command handler in arrival order, the echo (type 1) included, and answers an echo with type 2 on route 0x12,
+carrying the same payload. So each command starts and ends with an echo and waits for each answer: the first proves the
+link is up before anything that matters is sent, the last that everything sent before it has reached the handler. On
+macOS the first message after opening a port took up to 0.45 s to arrive or was lost, an answer to the previous command
+could arrive 0.45 s into the next one, and closing the port right after sending lost changes: each echo carries its own
+token and is sent again with a new one until one is answered. The OS applies an engine change on its own worker after
+that, usually within a second (no reply on USB says when).
 """
 import argparse
 import itertools
+import json
 import re
 import time
 
@@ -37,12 +40,18 @@ from .framing import HEAD, cobs, crc, pack, uncobs, unpack
 ROUTE = 0x21  # The stock MIDI command handler's route (tools/benchmark.py VERIFIED_BENCHMARK_ROUTE)
 SET_SYNTH_ENGINE = 0xbe
 REMOTE = HEAD[:5] + b'\x70'  # SysEx F0 00 20 76 21 70 [1|0] F7: the OS's MIDI remote mode on or off
-# The OS honours it only when it started with its developer marker, the file op1.dev at the top of its storage
-# (/yaffs2/op1.dev): the GUI's start-up sets the flag (8c0b8634) that the remote-mode SysEx handler (8d576ee6) checks.
-# Without the marker the control changes below reach the track as plain MIDI instead.
+# Stock's SysEx sets bit 3 of the sending port's flags (8d576f26), but only while its developer flag is set, which its
+# GUI start-up does when the file /yaffs2/op1.dev exists (8c0b8634); the flag also turns on a readout in the screen's
+# corner, and the SysEx goes on to make the OS send the computer a track's patch (8d576efe). The dev mod sets the same
+# bit itself: request REMOTE_REQUEST [1|0] switches the USB MIDI port's remote mode and answers [ports switched]. The
+# SysEx is the fallback for a build without the dev mod. Without either, the control changes below reach the track as
+# plain MIDI.
+REMOTE_REQUEST = 0xd1
+ANSWER_SECONDS = 1.5  # no answer by then: the build has no dev mod (the OS ignores the request)
 KEY_CC_OFFSET = 5  # In remote mode, control change number n >= 5 is key n - 5: value 127 presses, 0 releases
-PING, PING_REPLY, REPLY_ROUTE = 5, 6, 0x12  # The OS answers on the reverse route
-REPLY_SECONDS = 3.0  # Bound on waiting for the ping's answer
+ECHO, ECHO_REPLY, REPLY_ROUTE = 1, 2, 0x12  # The OS echoes the payload back on the reverse route
+REPLY_SECONDS = 3.0  # Bound on waiting for the echo
+RESEND_SECONDS = 0.5  # An echo not answered by then is sent again, with a new token
 # The stock 1.2.1 synth engines and the numbers its start-up registers them under (also tooling/benchmark.py
 # STOCK). Sample, drum and MIDI engines (sampler 2, drum 3, drumline 4, midi 29, multisampler 30) are left out.
 SYNTH_ENGINES = {'organ': 6, 'epiano': 7, 'prism': 18, 'hardsync': 19, 'dissolve': 20, 'axis': 22,
@@ -94,8 +103,8 @@ def key_messages(name, channel=1):
     return cc + b'\x7f', cc + b'\x00'
 
 
-def ping_message(sequence):
-    return frame(PING, b'', sequence)
+def echo_message(token, sequence):
+    return frame(ECHO, token, sequence)
 
 
 def replies(message, pending):
@@ -158,16 +167,85 @@ class Ports:
 
 
 def confirm(ports, sleep, clock=time.monotonic):
-    """Send a ping and wait for its answer: everything sent before it has reached the OS's command handler."""
-    ports.send(ping_message(next(_sequence)))
-    pending, deadline = bytearray(), clock() + REPLY_SECONDS
+    """Send an echo and wait for its answer: everything sent before it has reached the OS's command handler. The first
+    message after the port opens can be lost, and an answer the OS sent the last command can arrive after it closed,
+    so each echo carries a token of its own, and one that is not answered in time is sent again with a new one."""
+    tokens, pending, deadline = [], bytearray(), clock() + REPLY_SECONDS
+    resend = clock()
+    while clock() < deadline:
+        if clock() >= resend:
+            tokens.append(next(_sequence).to_bytes(8, 'little'))
+            ports.send(echo_message(tokens[-1], next(_sequence)))
+            resend = clock() + RESEND_SECONDS
+        message = ports.receive()
+        if message is None:
+            sleep(0.002)
+        elif any((route, kind) == (REPLY_ROUTE, ECHO_REPLY) and payload in tokens
+                 for route, kind, payload in replies(message, pending)):
+            return
+    raise RuntimeError(f'The OS did not answer within {REPLY_SECONDS:g} s; what was sent may not have arrived')
+
+
+def ask(ports, kind, payload, sleep, clock, seconds=ANSWER_SECONDS, prefix=b''):
+    """Send one request to the dev mod and return its answer's payload (the first one that starts with prefix), or None
+    if none came within seconds."""
+    ports.send(frame(kind, payload, next(_sequence)))
+    pending, deadline = bytearray(), clock() + seconds
     while clock() < deadline:
         message = ports.receive()
         if message is None:
             sleep(0.002)
-        elif (REPLY_ROUTE, PING_REPLY) in [(route, kind) for route, kind, _ in replies(message, pending)]:
-            return
-    raise RuntimeError(f'The OS did not answer within {REPLY_SECONDS:g} s; what was sent may not have arrived')
+            continue
+        for route, got, answer in replies(message, pending):
+            if (route, got) == (REPLY_ROUTE, kind) and answer.startswith(prefix):
+                return answer
+    return None
+
+
+def set_remote(ports, on, sleep, clock, ask_mod=True):
+    """Remote mode on or off for the USB MIDI port: through the dev mod, else (or with ask_mod False) through stock's
+    SysEx, which needs /yaffs2/op1.dev. Returns whether the dev mod did it."""
+    answer = ask(ports, REMOTE_REQUEST, bytes([1 if on else 0]), sleep, clock) if ask_mod else None
+    if answer is None:
+        ports.send(remote_message(on))
+        return False
+    if answer[:1] != b'\x01':
+        raise RuntimeError("The dev mod found no USB MIDI port to switch")
+    return True
+
+
+def chord_messages(chord):
+    """Press and release of keys joined with '+' (KShift+KSound7): pressed in order, released in reverse."""
+    pairs = [key_messages(name) for name in chord.split('+')]
+    return [press for press, _ in pairs] + [release for _, release in reversed(pairs)]
+
+
+def press_keys(ports, names, seconds, sleep, clock):
+    """Remote mode on, each key (or chord) pressed and released, remote mode off (plain notes play again only then)."""
+    messages = [m for name in names for m in chord_messages(name)]
+    mod = set_remote(ports, True, sleep, clock)
+    try:
+        for index, message in enumerate(messages):
+            if index:
+                sleep(seconds)
+            ports.send(message)
+    finally:
+        set_remote(ports, False, sleep, clock, mod)
+
+
+def read_state(parser, args, open_ports, sleep, clock):
+    from . import state
+    try:
+        ports = open_ports()
+        try:
+            confirm(ports, sleep, clock)
+            result = state.read_state(ports, sleep, clock, args.patches)
+        finally:
+            ports.close()
+    except (ValueError, RuntimeError, OSError) as error:
+        parser.exit(1, 'FAIL: ' + str(error) + '\n')
+    print(json.dumps(result, indent=2))
+    return 0
 
 
 def take_screenshot(parser, args, open_ports, sleep, clock):
@@ -202,30 +280,34 @@ def main(argv=None, open_ports=Ports, sleep=time.sleep, clock=time.monotonic):
     p = commands.add_parser('screenshot', help="Save the OP-XY's screen as a PNG (needs the dev mod in the build)")
     p.add_argument('out', help='PNG file to write')
     p = commands.add_parser('key', help='Press and release OP-XY keys on the running OS, in the order given')
-    p.add_argument('--key', action='append', required=True, help='stock key name, e.g. KSeq, KPlay, KStep3, KTrack2')
+    p.add_argument('--key', action='append', required=True,
+                   help="stock key name, e.g. KSeq, KPlay, KStep3, KTrack2; keys held together joined with '+', e.g. "
+                        'KShift+KSound7')
     p.add_argument('--seconds', type=float, default=0.1, help='time between key events (default 0.1)')
+    p = commands.add_parser('state', help="Print the OS's state as JSON: project, tracks, page, open list "
+                                          '(needs the dev mod in the build)')
+    p.add_argument('--patches', action='store_true', help="add stock's patch JSON for tracks 1-8")
     args = parser.parse_args(argv)
     if args.command == 'screenshot':
         return take_screenshot(parser, args, open_ports, sleep, clock)
-    after = []
+    if args.command == 'state':
+        return read_state(parser, args, open_ports, sleep, clock)
     try:
         if args.command == 'synth':
             messages = [synth_message(args.track, args.engine, next(_sequence))]
         elif args.command == 'note':
             messages = note_messages(args.channel, args.note, args.velocity)
         else:
-            messages = [remote_message(True)] + [m for name in args.key for m in key_messages(name)]
-            after = [remote_message(False)]  # Plain notes play again only once remote mode is off
+            [chord_messages(name) for name in args.key]  # an unknown key sends nothing
         ports = open_ports()
         try:
             confirm(ports, sleep, clock)  # The link carries messages both ways before the first one that matters
-            try:
+            if args.command == 'key':
+                press_keys(ports, args.key, args.seconds, sleep, clock)
+            else:
                 for index, message in enumerate(messages):
                     if index:
                         sleep(args.seconds)
-                    ports.send(message)
-            finally:
-                for message in after:
                     ports.send(message)
             confirm(ports, sleep, clock)
         finally:
