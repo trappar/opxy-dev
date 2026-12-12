@@ -77,14 +77,16 @@ class OsControlTest(unittest.TestCase):
                 os_control.note_messages(*args)
 
     def test_key_messages(self):
-        # The stock enum: 27 is KC4, 45 KPlay, 49 KShift, 50 KStep1, 65 KStep16, 66 is KeyCount.
-        self.assertEqual({k: os_control.KEYS[k] for k in ('KTrack1', 'KEncClick4', 'KSound1', 'KSeq', 'KC4', 'KRec',
+        # The stock enum (name table 0x840acac8): KHelp 0 .. KMixer 5 come first, so KTrack1 is 6, KC4 33,
+        # KShift 55, KStep16 71, and 72 is KeyCount.
+        self.assertEqual({k: os_control.KEYS[k] for k in ('KHelp', 'KDrum', 'KMixer', 'KTrack1', 'KEncClick1',
+                                                           'KEncClick4', 'KSound1', 'KSound7', 'KSeq', 'KC4', 'KRec',
                                                            'KPlay', 'KShift', 'KStep1', 'KStep16')},
-                         dict(KTrack1=0, KEncClick4=7, KSound1=8, KSeq=16, KC4=27, KRec=44, KPlay=45, KShift=49,
-                              KStep1=50, KStep16=65))
-        self.assertEqual(sorted(os_control.KEYS.values()), list(range(66)))
-        self.assertEqual(os_control.key_messages('play'), (bytes([0xb0, 50, 127]), bytes([0xb0, 50, 0])))
-        self.assertEqual(os_control.key_messages('KStep16', 3), (bytes([0xb2, 70, 127]), bytes([0xb2, 70, 0])))
+                         dict(KHelp=0, KDrum=3, KMixer=5, KTrack1=6, KEncClick1=10, KEncClick4=13, KSound1=14,
+                              KSound7=20, KSeq=22, KC4=33, KRec=50, KPlay=51, KShift=55, KStep1=56, KStep16=71))
+        self.assertEqual(sorted(os_control.KEYS.values()), list(range(72)))
+        self.assertEqual(os_control.key_messages('play'), (bytes([0xb0, 56, 127]), bytes([0xb0, 56, 0])))
+        self.assertEqual(os_control.key_messages('KStep16', 3), (bytes([0xb2, 76, 127]), bytes([0xb2, 76, 0])))
         self.assertEqual(os_control.remote_message(True).hex(), 'f000207621' + '7001f7')
         self.assertEqual(os_control.remote_message(False).hex(), 'f000207621' + '7000f7')
         with self.assertRaises(ValueError):
@@ -94,8 +96,8 @@ class OsControlTest(unittest.TestCase):
         code, ports, waits = self.run_main(['key', '--key', 'KSeq', '--key', 'step3', '--seconds', '0.2'])
         self.assertEqual(code, 0)
         kinds = [received(x)[2] if x[:6] == HEAD else x for x in ports.sent]
-        self.assertEqual(kinds, [5, os_control.remote_message(True), bytes([0xb0, 21, 127]), bytes([0xb0, 21, 0]),
-                                 bytes([0xb0, 57, 127]), bytes([0xb0, 57, 0]), os_control.remote_message(False), 5])
+        self.assertEqual(kinds, [5, os_control.remote_message(True), bytes([0xb0, 27, 127]), bytes([0xb0, 27, 0]),
+                                 bytes([0xb0, 63, 127]), bytes([0xb0, 63, 0]), os_control.remote_message(False), 5])
         self.assertEqual(waits.count(0.2), 4)
         code, ports, _ = self.run_main(['key', '--key', 'KSeq', '--key', 'nope'])
         self.assertEqual((code, ports.sent), (1, []))
