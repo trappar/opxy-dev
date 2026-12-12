@@ -54,8 +54,16 @@ Stock stock = {
     reinterpret_cast<void (*)(u32)>(0x8d4df5f4),
 };
 
+Transport transport;
+
 namespace {
 u8 answer[host_reply_bytes];
+
+void context(const Context& now) {
+    transport.seen = true;
+    transport.playing = now.playing;
+    transport.pattern = now.recording.pattern;
+}
 
 void host_message(const HostMessage& message, const HostServices& services) {
     u32 bytes = 0;
@@ -65,5 +73,5 @@ void host_message(const HostMessage& message, const HostServices& services) {
     if (bytes) services.reply(message.type, answer, bytes);
 }
 }
-extern constexpr Hooks hooks = Hooks().with_host_message(host_message);
+extern constexpr Hooks hooks = Hooks().with_context(context).with_host_message(host_message);
 }}}

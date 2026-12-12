@@ -96,7 +96,16 @@ int main() {
     const u8 summary[] = {0, 0};
     CHECK(ask(summary, 2) && sent[0] == 0 && sent[1] == 0);
     CHECK(sent[2] == 2 && sent[3] == 0 && sent[4] == 1 && sent[5] == 0 && sent[6] == 0);
-    CHECK(sent[7] == 3 && sent[8] == 24 && is(sent + 9, "my project") && sent_bytes == 9 + 11);
+    CHECK(sent[7] == 3 && sent[8] == 24 && is(sent + 9, "my project") && sent[20] == 0 && sent_bytes == 9 + 11 + 5);
+    // After a context event: playing, and the pattern's token.
+    Context playing = {};
+    playing.playing = true;
+    playing.recording.pattern = 0x84a01234;
+    opxy_dev::hooks.context(playing);
+    CHECK(ask(summary, 2) && sent[20] == 2 && word(sent + 21) == 0x84a01234);
+    playing.playing = false;
+    opxy_dev::hooks.context(playing);
+    CHECK(ask(summary, 2) && sent[20] == 1);
 
     // A track: engine, player, the eight values.
     store(objects[0] + opxy_dev::track_engine, 18);
