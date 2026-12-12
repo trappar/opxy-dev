@@ -47,6 +47,8 @@ struct Stock {
     const u8* browser;                     // 0x0801f0ec
     const u8* (*at)(u32 address);          // an address the OS stored, as a pointer
     void (*patch)(u32 track);              // 8d4df5f4: queues the track's patch for SysEx 0x72
+    const volatile u32* project;           // 0x840a0524: the project (pattern.hpp)
+    void (*select_pattern)(u32 track, u32 pattern);  // 8d585c34: the current scene's pattern for a track
 };
 extern Stock stock;
 

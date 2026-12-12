@@ -7,8 +7,12 @@
 namespace opxy { namespace extensions { namespace opxy_dev {
 const u32 state_type = 0xd2;
 // [0, 0] -> [selected track][screen][instrument page][aux page][Shift held][voices playing][voice limit]
-//           [project name length][project name]
+//           [project name length][project name][transport: 0 not seen yet, 1 stopped, 2 playing]
+//           [the selected track's pattern, an opaque token (u32): it changes when another pattern is selected]
 const u32 summary_part = 0;
+// The SDK's context event (each controller update): playing, and the selected track's pattern.
+struct Transport { bool seen, playing; u32 pattern; };
+extern Transport transport;
 // [1, track 0..15] -> [kind: 0 engine, 1 effect][id][name length][name][player type][name length][name]
 //                     [8 parameter values, i32 each]
 const u32 track_part = 1;
@@ -41,7 +45,9 @@ inline u32 summary(u8* out) {
     const u32 n = stock.project_name(name, most_project);
     out[7] = static_cast<u8>(n);
     for (u32 i = 0; i < n; ++i) out[8 + i] = static_cast<u8>(name[i]);
-    return 8 + n;
+    out[8 + n] = !transport.seen ? 0 : transport.playing ? 2 : 1;
+    put(out + 9 + n, transport.pattern, 4);
+    return 13 + n;
 }
 
 inline u32 track(u32 index, u8* out) {

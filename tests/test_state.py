@@ -30,7 +30,8 @@ class FakeDevice(FakePorts):
         self.requests.append(payload)
         what = payload[0]
         if what == state.SUMMARY:
-            body = bytes([2, 9 if self.rows else 0, 1, 0, 0, 3, 24]) + text('workspace')
+            body = bytes([2, 9 if self.rows else 0, 1, 0, 0, 3, 24]) + text('workspace') + bytes([2]) + \
+                (0x84a01234).to_bytes(4, 'little')
         elif what == state.TRACK:
             track = payload[1]
             effect = track >= 14
@@ -66,10 +67,12 @@ class StateTest(unittest.TestCase):
         code, out = self.run_main(['state'], FakeDevice())
         self.assertEqual(code, 0)
         result = json.loads(out)
-        self.assertEqual({k: result[k] for k in ('project', 'track', 'screen', 'shift', 'voices', 'list')}, {
+        self.assertEqual({k: result[k] for k in ('project', 'track', 'screen', 'shift', 'voices', 'transport',
+                                                 'pattern', 'list')}, {
             'project': 'workspace', 'track': 3,
             'screen': {'id': 0, 'name': 'instrument', 'page': 2, 'page_name': 'envelope'},
-            'shift': False, 'voices': {'playing': 3, 'limit': 24}, 'list': None})
+            'shift': False, 'voices': {'playing': 3, 'limit': 24}, 'transport': 'playing', 'pattern': '84a01234',
+            'list': None})
         self.assertEqual(len(result['tracks']), 16)
         self.assertEqual(result['tracks'][0], {'track': 1, 'engine': {'id': 18, 'name': 'prism'},
                                                'player': {'type': 2, 'name': 'arpeggio'},
@@ -108,6 +111,9 @@ class StateTest(unittest.TestCase):
     def test_malformed_answers(self):
         with self.assertRaises(ValueError):
             state.decode_summary(bytes([0, 0, 1, 2, 3, 4, 5, 6, 7, 9]) + b'abc')  # name runs past the end
+        with self.assertRaises(ValueError):
+            state.decode_summary(bytes([0, 0, 1, 2, 3, 4, 5, 6, 7, 3]) + b'abc' + bytes([1]))  # transport cut short
+        self.assertIsNone(state.decode_summary(bytes([0, 0, 1, 2, 3, 4, 5, 6, 7, 0, 0, 0, 0, 0, 0]))['pattern'])
         with self.assertRaises(ValueError):
             state.decode_track(bytes([1, 4, 0, 1, 0, 0, 0]), 1)  # an answer for another track
         with self.assertRaises(ValueError):

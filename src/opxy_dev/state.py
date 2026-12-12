@@ -27,6 +27,8 @@ PATCH_SECONDS = 3.0
 SCREENS = {0: 'instrument', 1: 'auxiliary', 4: 'sample browser', 5: 'project', 7: 'mixer', 8: 'player', 9: 'list',
            13: 'bar', 25: 'preferences', 26: 'project preferences', 40: 'arrange', 41: 'song'}
 INSTRUMENT_PAGES = ('engine', 'envelope', 'filter', 'lfo')  # M1..M4 on tracks 1-8
+# From the SDK's context event, which the dev mod keeps: None before the first one.
+TRANSPORT = (None, 'stopped', 'playing')
 
 
 def _text(payload, at):
@@ -46,7 +48,11 @@ def _check(payload, request, least):
 def decode_summary(payload):
     _check(payload, bytes([SUMMARY, 0]), 10)
     track, screen, instrument_page, aux_page, shift, playing, limit = payload[2:9]
-    project, _ = _text(payload, 9)
+    project, at = _text(payload, 9)
+    if len(payload) != at + 5:
+        raise ValueError('Malformed state answer')
+    transport = TRANSPORT[payload[at]] if payload[at] < len(TRANSPORT) else None
+    pattern = int.from_bytes(payload[at + 1:at + 5], 'little')
     page = instrument_page if screen == 0 else aux_page if screen == 1 else None
     return {
         'project': project,
@@ -56,6 +62,8 @@ def decode_summary(payload):
                    'page_name': INSTRUMENT_PAGES[page] if screen == 0 and page < 4 else None},
         'shift': bool(shift),
         'voices': {'playing': playing, 'limit': limit},
+        'transport': transport,
+        'pattern': f'{pattern:08x}' if transport else None,
     }
 
 

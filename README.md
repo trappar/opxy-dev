@@ -48,6 +48,7 @@ opxy-dev note --channel 1 --note 60 [--velocity 100] [--seconds 0.5]
 opxy-dev key --key KSeq --key KStep3 [--key KShift+KSound7] [--seconds 0.1]
 opxy-dev screenshot shot.png                    # needs the dev mod in the build
 opxy-dev state [--patches]                      # needs the dev mod in the build
+opxy-dev pattern --track 1 [--pattern 2]         # needs the dev mod in the build
 ```
 
 - `screenshot` saves what the OP-XY's screen shows as a 480 x 216 PNG, whatever page is up (stock or a mod's). It takes
@@ -86,6 +87,8 @@ opxy-dev state [--patches]                      # needs the dev mod in the build
     "screen": {"id": 9, "name": "list", "page": null, "page_name": null},
     "shift": false,
     "voices": {"playing": 0, "limit": 24},
+    "transport": "playing",
+    "pattern": "850fe278",
     "list": {"entries": ["chorus", "delay", "dist", "lofi", "phaser", "reverb"], "selected": 2, "entry": "dist"},
     "tracks": [
       {"track": 1, "engine": {"id": 18, "name": "prism"}, "player": {"type": 2, "name": "arpeggio"},
@@ -106,11 +109,19 @@ opxy-dev state [--patches]                      # needs the dev mod in the build
   pages (M1-M4; on tracks 1-8: engine, envelope, filter, LFO). `screen` is the controller on screen, named when it is
   known. `list` is the list stock's browser shows (FX I's effect list, for one), with the highlighted entry, else
   `null`. `values` are the eight words stock keeps for the track's page controls (Q31: 2147483647 is the top of a
-  control's range). `voices` is what the developer readout shows as `v n/m`. Auxiliary tracks 9-14 have no engine or
-  player of their own here. `--patches` adds each instrument track's `patch`: the JSON stock's own patch dump sends
+  control's range). `voices` is what the developer readout shows as `v n/m`. `transport` and `pattern` come from the
+  context event the SDK sends the dev mod with each change: `"playing"` or `"stopped"`, and the address of the pattern
+  the context's track plays, as a hex token that changes when the pattern does (both `null` until the first event).
+  Auxiliary tracks 9-14 have no engine or player of their own here. `--patches` adds each instrument track's `patch`: the JSON stock's own patch dump sends
   (what op1.dev's SysEx 0x71 asks for); it takes about half a second a track. The dev mod answers request type `0xd2` in
   parts: `[0, 0]` the summary, `[1, track]` one track, `[2, first]` the list's names from `first`, `[3, track]` the
   patch (stock sends it in SysEx `F0 00 20 76 21 72` parts).
+
+- `pattern` selects a track's pattern in the current scene, through the same stock function the OS calls when it adds
+  a pattern and selects it, so it works while the sequencer plays. Without `--pattern` it only reads. It prints the
+  selected pattern and how many the track has, as JSON (`{"track": 1, "pattern": 2, "patterns": 5}`), and fails when
+  the track has no such pattern. Request type `0xd3`, payload `[track 0-15, pattern 0-based or 0xff to read]`,
+  answered with `[track, 1 selected or 0, the selected pattern, the track's pattern count]`.
 
 The stock OS never acknowledges these messages, so every command first sends the OS an echo (te-serial type `1`,
 answered with type `2` and the same payload), sends its messages, and sends an echo again. `RECEIVED` is printed only
