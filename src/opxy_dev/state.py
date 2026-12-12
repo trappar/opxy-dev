@@ -22,9 +22,10 @@ SUMMARY, TRACK, LIST, PATCH = 0, 1, 2, 3
 TRACKS, INSTRUMENT_TRACKS, FX_TRACKS = 16, 8, {'I': 15, 'II': 16}
 PATCH_HEAD = HEAD[:5] + b'\x72'
 PATCH_SECONDS = 3.0
-# The controller on screen (stock's screen word): the ones Open-XY's docs and the controllers' own sources name.
-SCREENS = {0: 'instrument', 1: 'auxiliary', 4: 'sample browser', 5: 'project', 7: 'mixer', 9: 'list', 13: 'bar',
-           25: 'preferences', 26: 'project preferences', 40: 'arrange', 41: 'song'}
+# The controller on screen (stock's screen word): the ones Open-XY's docs and the controllers' own sources name, and
+# the player page (KSeq), seen on the device.
+SCREENS = {0: 'instrument', 1: 'auxiliary', 4: 'sample browser', 5: 'project', 7: 'mixer', 8: 'player', 9: 'list',
+           13: 'bar', 25: 'preferences', 26: 'project preferences', 40: 'arrange', 41: 'song'}
 INSTRUMENT_PAGES = ('engine', 'envelope', 'filter', 'lfo')  # M1..M4 on tracks 1-8
 
 

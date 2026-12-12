@@ -65,11 +65,11 @@ inline u32 track(u32 index, u8* out) {
 inline u32 list(u32 first, u8* out) {
     u32 count = 0, highlighted = 0;
     const u8* rows = nullptr;
-    if (*stock.screen == list_screen) {
-        const u8* catalog = stock.at(load(stock.browser + browser_catalog));
-        const u32 begin = load(catalog + 4), end = load(catalog + 8);
+    const u32 catalog = *stock.screen == list_screen ? load(stock.browser + browser_catalog) : 0;
+    if (catalog) {
+        const u32 begin = load(stock.at(catalog) + 4), end = load(stock.at(catalog) + 8);
         rows = stock.at(begin);
-        count = end > begin ? (end - begin) / row_bytes : 0;
+        count = begin && end > begin ? (end - begin) / row_bytes : 0;
         const i32 step = static_cast<i32>(load(stock.browser + browser_step));
         const i32 position = static_cast<i32>(load(stock.browser + browser_position));
         highlighted = step > 0 && position >= 0 ? static_cast<u32>(position / step) : 0;

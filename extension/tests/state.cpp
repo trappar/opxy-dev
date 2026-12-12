@@ -121,6 +121,10 @@ int main() {
     // No list on screen: no rows.
     const u8 list[] = {2, 0, 0};
     CHECK(ask(list, 3) && half(sent + 2) == 0 && half(sent + 4) == 0 && sent_bytes == 8);
+    // The list screen before stock has set its catalog: no rows.
+    screen = opxy_dev::list_screen;
+    CHECK(ask(list, 3) && half(sent + 2) == 0 && sent_bytes == 8);
+    screen = 0;
     // A list of six, the fourth highlighted (the scroller counts in steps of 2), one name on the heap.
     const char* names[] = {"chorus", "delay", "dist", "lofi", "phaser", "a long effect name"};
     for (u32 i = 0; i < 6; ++i) row(i, names[i], i == 5 ? 0x1800 : 0);
