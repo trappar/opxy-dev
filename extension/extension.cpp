@@ -1,5 +1,6 @@
 // Dev mod: the device side of opxy-dev (README.md). It answers the computer's requests over USB MIDI.
 #include <opxy/extension.hpp>
+#include "pattern.hpp"
 #include "remote.hpp"
 #include "screen.hpp"
 #include "state.hpp"
@@ -52,6 +53,8 @@ Stock stock = {
     reinterpret_cast<const u8*>(0x0801f0ec),
     at,
     reinterpret_cast<void (*)(u32)>(0x8d4df5f4),
+    reinterpret_cast<const volatile u32*>(0x840a0524),
+    reinterpret_cast<void (*)(u32, u32)>(0x8d585c34),
 };
 
 Transport transport;
@@ -70,6 +73,7 @@ void host_message(const HostMessage& message, const HostServices& services) {
     if (message.type == screen_type) bytes = screen_answer(services.screen(), message.payload, message.bytes, answer);
     else if (message.type == remote_type) bytes = remote_answer(message.payload, message.bytes, answer);
     else if (message.type == state_type) bytes = state_answer(message.payload, message.bytes, answer);
+    else if (message.type == pattern_type) bytes = pattern_answer(message.payload, message.bytes, answer);
     if (bytes) services.reply(message.type, answer, bytes);
 }
 }

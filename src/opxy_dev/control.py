@@ -47,6 +47,7 @@ REMOTE = HEAD[:5] + b'\x70'  # SysEx F0 00 20 76 21 70 [1|0] F7: the OS's MIDI r
 # SysEx is the fallback for a build without the dev mod. Without either, the control changes below reach the track as
 # plain MIDI.
 REMOTE_REQUEST = 0xd1
+PATTERN = 0xd3  # the dev mod's pattern request (extension/pattern.hpp)
 ANSWER_SECONDS = 1.5  # no answer by then: the build has no dev mod (the OS ignores the request)
 KEY_CC_OFFSET = 5  # In remote mode, control change number n >= 5 is key n - 5: value 127 presses, 0 releases
 ECHO, ECHO_REPLY, REPLY_ROUTE = 1, 2, 0x12  # The OS echoes the payload back on the reverse route
@@ -266,6 +267,32 @@ def take_screenshot(parser, args, open_ports, sleep, clock):
     return 0
 
 
+def select_pattern(parser, args, open_ports, sleep, clock):
+    """Stock's own pattern setter for a track in the current scene (dev mod request 0xd3), or only a read: prints
+    the selected pattern and the track's pattern count as JSON."""
+    if not 1 <= args.track <= 16 or (args.pattern is not None and not 1 <= args.pattern <= 255):
+        parser.exit(1, 'FAIL: --track is 1-16 and --pattern 1 or more\n')
+    wanted = 0xff if args.pattern is None else args.pattern - 1
+    try:
+        ports = open_ports()
+        try:
+            confirm(ports, sleep, clock)
+            answer = ask(ports, PATTERN, bytes([args.track - 1, wanted]), sleep, clock, prefix=bytes([args.track - 1]))
+        finally:
+            ports.close()
+        if answer is None:
+            raise RuntimeError('No answer to the pattern request: the build needs the dev mod (opxy-dev build)')
+        if len(answer) != 4:
+            raise ValueError('Malformed pattern answer')
+    except (ValueError, RuntimeError, OSError) as error:
+        parser.exit(1, 'FAIL: ' + str(error) + '\n')
+    result = {'track': args.track, 'pattern': answer[2] + 1, 'patterns': answer[3]}
+    if args.pattern is not None and not answer[1]:
+        parser.exit(1, f'FAIL: track {args.track} has {answer[3]} patterns (or no project is open)\n')
+    print(json.dumps(result))
+    return 0
+
+
 def main(argv=None, open_ports=Ports, sleep=time.sleep, clock=time.monotonic):
     parser = argparse.ArgumentParser(prog='opxy-dev', description='Drive a running OP-XY OS over USB MIDI')
     commands = parser.add_subparsers(dest='command', required=True)
@@ -287,11 +314,17 @@ def main(argv=None, open_ports=Ports, sleep=time.sleep, clock=time.monotonic):
     p = commands.add_parser('state', help="Print the OS's state as JSON: project, tracks, page, open list "
                                           '(needs the dev mod in the build)')
     p.add_argument('--patches', action='store_true', help="add stock's patch JSON for tracks 1-8")
+    p = commands.add_parser('pattern', help="Select a track's pattern in the current scene, or print the selection "
+                                            '(needs the dev mod in the build)')
+    p.add_argument('--track', type=int, required=True, help='track 1-16')
+    p.add_argument('--pattern', type=int, help='pattern 1-9; without it, only print the selection')
     args = parser.parse_args(argv)
     if args.command == 'screenshot':
         return take_screenshot(parser, args, open_ports, sleep, clock)
     if args.command == 'state':
         return read_state(parser, args, open_ports, sleep, clock)
+    if args.command == 'pattern':
+        return select_pattern(parser, args, open_ports, sleep, clock)
     try:
         if args.command == 'synth':
             messages = [synth_message(args.track, args.engine, next(_sequence))]
