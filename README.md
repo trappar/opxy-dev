@@ -5,11 +5,16 @@ Developer mod for Open-XY on the OP-XY: screenshots, keys, notes, state and stat
 It has two parts:
 
 - the host command line `opxy-dev`, which drives a running OP-XY OS over its USB MIDI port: pick a track's synth engine,
-  play a note, press keys, take a screenshot;
+  play a note, press keys, take a screenshot, read the OS's state;
 - the dev mod itself, an [Open-XY extension](https://github.com/etcetc000/open-xy/blob/staging/docs/extensions.md) in
-  [`extension/`](extension), which answers the computer's requests on the device. Only `screenshot` needs it: `synth`,
-  `note` and `key` use messages the stock OS already understands, so they work on any OP-XY running its OS (stock 1.2.1
-  or an Open-XY build).
+  [`extension/`](extension), which answers the computer's requests on the device. `screenshot` and `state` need it, and
+  `key` needs it or stock's developer marker (below); `synth` and `note` use messages the stock OS already understands,
+  so they work on any OP-XY running its OS (stock 1.2.1 or an Open-XY build).
+
+The dev mod builds on what the stock OS already has for its developers rather than redoing it: `key` uses stock's MIDI
+remote mode, and `state --patches` stock's patch dump. The dev mod only switches them on without stock's developer
+marker, and reads the UI state stock has no message for. It is written for stock OS 1.2.1 and names its addresses
+(`extension/stock.hpp`).
 
 Everything works with or without XY Forever installed.
 
@@ -40,8 +45,9 @@ python sdk.py build --machine ../mymachine --extension ../opxy-dev/extension --s
 ```sh
 opxy-dev synth --track 1 --engine organ        # tracks 1-8; organ epiano prism hardsync dissolve axis wavetable simple
 opxy-dev note --channel 1 --note 60 [--velocity 100] [--seconds 0.5]
-opxy-dev key --key KSeq --key KStep3 [--seconds 0.1]
+opxy-dev key --key KSeq --key KStep3 [--key KShift+KSound7] [--seconds 0.1]
 opxy-dev screenshot shot.png                    # needs the dev mod in the build
+opxy-dev state [--patches]                      # needs the dev mod in the build
 ```
 
 - `screenshot` saves what the OP-XY's screen shows as a 480 x 216 PNG, whatever page is up (stock or a mod's). It takes
@@ -49,7 +55,7 @@ opxy-dev screenshot shot.png                    # needs the dev mod in the build
   while it is read. Each request (te-serial type `0xd0`, payload: the first pixel as a little-endian `u32`) is answered
   with that index, the width and height (`u16` each) and up to 120 RGB565 pixels, row by row from the top left; the host
   keeps 16 requests in flight and asks again for any answer that is late. On a build without the dev mod the OS answers
-  the ping but not the request, and it fails within 1.5 s.
+  the echo but not the request, and it fails within 1.5 s.
 
 - `synth` sends the stock OS's own SET_SYNTH_ENGINE (te-serial type `0xbe`, payload `[track index, engine number]`).
   Only the stock synth engines are accepted: the OS indexes its engine table without a bound check. The OS applies the
@@ -59,21 +65,59 @@ opxy-dev screenshot shot.png                    # needs the dev mod in the build
   `KTape`, `KMixer`, `KTrack1..4`, `KEncClick1..4`, `KSound1..8`, `KSeq`, `KMic`, `KUsb`, `KBar`, `KF3`..`KE5`, `KRec`,
   `KPlay`, `KStop`, `KLeft`, `KRight`, `KShift`, `KStep1..16`; case does not matter and the leading `K` is optional). On
   the OP-XY, `KSynth` and `KDrum` open the instrument and auxiliary tracks, `KSound1..8` are the track keys and
-  `KEncClick1` confirms a list. It switches on the OS's MIDI remote mode (SysEx `F0 00 20 76 21 70 01 F7`), sends
-  control change `key + 5` on channel 1 with value 127 and then 0 for each key (the key's number in the stock key enum,
-  `KHelp` 0 to `KStep16` 71), and switches remote mode off again so notes play afterwards. (The te-serial key message,
-  type `0xbb`, queues the key without waking the OS.)
+  `KEncClick1` confirms a list. Keys held together are joined with `+`: `KShift+KSound7` holds Shift, presses and
+  releases the key, then releases Shift (after `KDrum`, that opens FX I's effect list). It switches on the OS's MIDI
+  remote mode for the USB port, sends control change `key + 5` on channel 1 with value 127 and then 0 for each key (the
+  key's number in the stock key enum, `KHelp` 0 to `KStep16` 71), and switches remote mode off again so notes play
+  afterwards. (The te-serial key message, type `0xbb`, queues the key without waking the OS.) Remote mode is the stock
+  OS's own: in it the OS takes a port's MIDI as keys and knobs (control changes 1-4 turn the encoders). The dev mod
+  switches it (request type `0xd1`, payload `[1|0]`, answered with the number of ports switched). Without the dev mod,
+  `key` sends stock's own SysEx for it (`F0 00 20 76 21 70 01 F7`), which the OS honours only with its developer marker:
+  an empty file `op1.dev` at the top of the OP-XY's storage, read once at start-up. The marker also shows a developer
+  readout in the screen's bottom-left corner (frame times and voices) and makes the OS send the computer a track's patch
+  with each switch; the dev mod needs none of that.
 
-  **`key` needs the OS's developer marker:** an empty file `op1.dev` at the top of the OP-XY's storage, next to
-  `os.ldr` (copy it over MTP, or `xyf-host put op1.dev /yaffs2/op1.dev` with XY Forever). The OS reads it once at start-up
-  and honours remote mode only when it is there; without it the key messages reach the current track as plain MIDI
-  control changes and no key is pressed. The marker also shows a small developer readout in the bottom-left corner of
-  the screen, which screenshots include. Delete the file to turn it off.
+- `state` prints what the OS shows and plays as JSON, read from the objects stock's own UI reads:
 
-The stock OS never acknowledges these messages, so every command first pings the OS (te-serial type `5`, answered with type `6`),
-sends its messages, and pings again. `RECEIVED` is printed only once the closing ping is answered, which means the OS has
-everything that was sent; otherwise the command fails after 3 s. The ping before also proves the link is up (on macOS the first
-message after opening a port can be slow or lost).
+  ```json
+  {
+    "project": "unnamed",
+    "track": 15,
+    "screen": {"id": 9, "name": "list", "page": null, "page_name": null},
+    "shift": false,
+    "voices": {"playing": 0, "limit": 24},
+    "list": {"entries": ["chorus", "delay", "dist", "lofi", "phaser", "reverb"], "selected": 2, "entry": "dist"},
+    "tracks": [
+      {"track": 1, "engine": {"id": 18, "name": "prism"}, "player": {"type": 2, "name": "arpeggio"},
+       "values": [1094713344, 0, 0, 0, 0, 0, 0, 0]},
+      {"track": 2, "engine": {"id": 6, "name": "organ"}, "player": {"type": 2, "name": "arpeggio"},
+       "values": [871170048, 1159004160, 1769144320, 200933376, 0, 0, 0, 0]},
+      ...
+      {"track": 9, "values": [2147483647, 0, 0, 0, 0, 0, 0, 0]},
+      ...
+      {"track": 15, "effect": {"id": 14, "name": "dist"}, "values": [131072000, 2147418112, 1073741824, 2147418112, 0, 0, 0, 0]},
+      {"track": 16, "effect": {"id": 5, "name": "reverb"}, "values": [1503238554, 0, 644245094, 2147483647, 0, 0, 0, 0]}
+    ],
+    "fx": {"I": {"id": 14, "name": "dist"}, "II": {"id": 5, "name": "reverb"}}
+  }
+  ```
+
+  Tracks count from 1 as the OP-XY shows them (9-16 are the auxiliary tracks; FX I and FX II are 15 and 16), and so do
+  pages (M1-M4; on tracks 1-8: engine, envelope, filter, LFO). `screen` is the controller on screen, named when it is
+  known. `list` is the list stock's browser shows (FX I's effect list, for one), with the highlighted entry, else
+  `null`. `values` are the eight words stock keeps for the track's page controls (Q31: 2147483647 is the top of a
+  control's range). `voices` is what the developer readout shows as `v n/m`. Auxiliary tracks 9-14 have no engine or
+  player of their own here. `--patches` adds each instrument track's `patch`: the JSON stock's own patch dump sends
+  (what op1.dev's SysEx 0x71 asks for); it takes about half a second a track. The dev mod answers request type `0xd2` in
+  parts: `[0, 0]` the summary, `[1, track]` one track, `[2, first]` the list's names from `first`, `[3, track]` the
+  patch (stock sends it in SysEx `F0 00 20 76 21 72` parts).
+
+The stock OS never acknowledges these messages, so every command first sends the OS an echo (te-serial type `1`,
+answered with type `2` and the same payload), sends its messages, and sends an echo again. `RECEIVED` is printed only
+once the closing echo is answered, which means the OS has everything that was sent; otherwise the command fails after 3
+s. The echo before also proves the link is up. On macOS the first message after opening a port can be lost, and an
+answer meant for the previous command can arrive in the next one, so each echo carries its own token and is sent again
+with a new one every half second until one is answered.
 
 ## Known limits
 
@@ -81,7 +125,6 @@ message after opening a port can be slow or lost).
   can show parts of two frames.
 - On macOS, python-rtmidi sometimes aborts while creating its MIDI client (CoreMIDI error -304) when commands start in
   quick succession; run the command again.
-- Add-ons for state and stats are planned in this repository.
 
 ## Licence
 

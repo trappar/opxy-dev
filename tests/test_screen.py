@@ -5,7 +5,7 @@ import unittest
 import zlib
 
 from opxy_dev import control, screen
-from test_control import Clock, PONG, from_os, received
+from test_control import Clock, from_os, received
 
 WIDTH, HEIGHT = 480, 216
 PIXELS = [(i * 37 + 11) & 0xffff for i in range(WIDTH * HEIGHT)]
@@ -19,8 +19,8 @@ class FakeDevMod:
 
     def send(self, message):
         route, _, kind, payload = received(message)
-        if kind == 5:
-            self.inbox.append(PONG)
+        if kind == control.ECHO:
+            self.inbox.append(from_os(0x12, control.ECHO_REPLY, payload))
         elif kind == screen.SCREEN:
             (first,) = struct.unpack('<I', payload)
             self.requests.append(first)

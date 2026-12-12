@@ -26,16 +26,40 @@ def from_os(route, kind, payload, sequence=0, damage=0):
 PONG = from_os(0x12, 6, b'\x40')
 
 
-class FakePorts:
-    """The OP-XY's ports; the OS answers each ping with type 6 on route 0x12 unless answer is False."""
+def kinds(sent):
+    """What was sent: 'echo' for an echo, (type, payload) for another te-serial frame, else the bytes."""
+    out = []
+    for message in sent:
+        if message[:6] != HEAD:
+            out.append(message)
+        else:
+            kind, payload = received(message)[2:]
+            out.append('echo' if kind == os_control.ECHO else (kind, payload))
+    return out
 
-    def __init__(self, answer=True):
-        self.sent, self.inbox, self.closed, self.answer = [], [], False, answer
+
+class FakePorts:
+    """The OP-XY's ports; the OS answers each echo unless answer is False (lose: how many to lose first). With ports
+    (the number the dev mod finds to switch), a dev mod answers the remote request and remote records each switch."""
+
+    def __init__(self, answer=True, ports=None, lose=0):
+        self.sent, self.inbox, self.closed, self.answer, self.ports, self.remote = [], [], False, answer, ports, []
+        self.lose = lose
 
     def send(self, message):
         self.sent.append(bytes(message))
-        if self.answer and message[:6] == HEAD and received(message)[2] == 5:
-            self.inbox += [bytes([0x90, 1, 1]), from_os(0x12, 6, b'\x40', damage=1), from_os(0x12, 10, b'x'), PONG]
+        if not (self.answer and message[:6] == HEAD):
+            return
+        kind, payload = received(message)[2:]
+        if kind == os_control.ECHO and self.lose:
+            self.lose -= 1
+        elif kind == os_control.ECHO:
+            # Before the answer: a note, a damaged answer, another type, a ping's answer and an earlier echo's.
+            self.inbox += [bytes([0x90, 1, 1]), from_os(0x12, 2, payload, damage=1), from_os(0x12, 10, b'x'), PONG,
+                           from_os(0x12, 2, b'earlier!'), from_os(0x12, 2, payload)]
+        elif kind == os_control.REMOTE_REQUEST and self.ports is not None:
+            self.inbox.append(from_os(0x12, os_control.REMOTE_REQUEST, bytes([self.ports])))
+            self.remote.append(payload[0])
 
     def receive(self):
         return self.inbox.pop(0) if self.inbox else None
@@ -92,15 +116,44 @@ class OsControlTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             os_control.key_messages('KNope')
 
-    def test_key_command_uses_remote_mode_between_pings(self):
-        code, ports, waits = self.run_main(['key', '--key', 'KSeq', '--key', 'step3', '--seconds', '0.2'])
+    def test_key_command_switches_remote_mode_through_the_dev_mod(self):
+        code, ports, waits = self.run_main(['key', '--key', 'KSeq', '--key', 'step3', '--seconds', '0.2'],
+                                           FakePorts(ports=1))
         self.assertEqual(code, 0)
-        kinds = [received(x)[2] if x[:6] == HEAD else x for x in ports.sent]
-        self.assertEqual(kinds, [5, os_control.remote_message(True), bytes([0xb0, 27, 127]), bytes([0xb0, 27, 0]),
-                                 bytes([0xb0, 63, 127]), bytes([0xb0, 63, 0]), os_control.remote_message(False), 5])
-        self.assertEqual(waits.count(0.2), 4)
+        remote = os_control.REMOTE_REQUEST
+        self.assertEqual(kinds(ports.sent), ['echo', (remote, b'\x01'), bytes([0xb0, 27, 127]), bytes([0xb0, 27, 0]),
+                                             bytes([0xb0, 63, 127]), bytes([0xb0, 63, 0]), (remote, b'\x00'), 'echo'])
+        self.assertEqual(ports.remote, [1, 0])  # no stock SysEx: it needs op1.dev and makes the OS send a patch
+        self.assertEqual(waits.count(0.2), 3)
         code, ports, _ = self.run_main(['key', '--key', 'KSeq', '--key', 'nope'])
         self.assertEqual((code, ports.sent), (1, []))
+
+    def test_chords(self):
+        shift, sound7 = os_control.key_messages('KShift'), os_control.key_messages('KSound7')
+        self.assertEqual(os_control.chord_messages('KShift+KSound7'), [shift[0], sound7[0], sound7[1], shift[1]])
+        self.assertEqual(os_control.chord_messages('play'), list(os_control.key_messages('play')))
+        code, ports, waits = self.run_main(['key', '--key', 'shift+sound7', '--key', 'KPlay'], FakePorts(ports=1))
+        self.assertEqual(code, 0)
+        self.assertEqual(kinds(ports.sent)[2:8], [shift[0], sound7[0], sound7[1], shift[1], *os_control.key_messages('KPlay')])
+        for bad in ('KShift+', 'KShift+KNope'):
+            with self.assertRaises(ValueError):
+                os_control.chord_messages(bad)
+
+    def test_key_command_fails_when_the_dev_mod_finds_no_port(self):
+        code, ports, _ = self.run_main(['key', '--key', 'KPlay'], FakePorts(ports=0))
+        self.assertEqual(code, 1)
+        self.assertNotIn(bytes([0xb0, 56, 127]), ports.sent)
+        self.assertTrue(ports.closed)
+
+    def test_key_command_without_the_dev_mod(self):
+        # The OS ignores the request: stock's SysEx is sent instead (it works on an OS started with op1.dev), and the
+        # dev mod is asked only once.
+        code, ports, waits = self.run_main(['key', '--key', 'KPlay'])
+        self.assertEqual(code, 0)
+        self.assertEqual(kinds(ports.sent), ['echo', (os_control.REMOTE_REQUEST, b'\x01'), os_control.remote_message(True),
+                                             bytes([0xb0, 56, 127]), bytes([0xb0, 56, 0]),
+                                             os_control.remote_message(False), 'echo'])
+        self.assertLessEqual(sum(waits), os_control.ANSWER_SECONDS + 0.1)
 
     def run_main(self, argv, ports=None):
         ports, clock, waits = ports or FakePorts(), Clock(), []
@@ -115,18 +168,26 @@ class OsControlTest(unittest.TestCase):
     def test_commands_end_with_a_ping_and_wait_for_its_answer(self):
         code, ports, _ = self.run_main(['synth', '--track', '2', '--engine', 'simple'])
         self.assertEqual(code, 0)
-        self.assertEqual([received(x)[2:] for x in ports.sent], [(5, b''), (0xbe, bytes([1, 32])), (5, b'')])
+        self.assertEqual(kinds(ports.sent), ['echo', (0xbe, bytes([1, 32])), 'echo'])
         self.assertTrue(ports.closed)
         code, ports, waits = self.run_main(['note', '--channel', '3', '--note', '64', '--seconds', '1.5'])
         self.assertEqual(ports.sent[1:3], [bytes([0x92, 64, 100]), bytes([0x82, 64, 0])])
-        self.assertEqual([received(ports.sent[i])[2] for i in (0, 3)], [5, 5])
+        self.assertEqual([kinds(ports.sent)[i] for i in (0, 3)], ['echo', 'echo'])
         self.assertEqual(waits, [1.5])
+
+    def test_a_lost_echo_is_sent_again(self):
+        code, ports, waits = self.run_main(['synth', '--track', '2', '--engine', 'simple'], FakePorts(lose=2))
+        self.assertEqual(code, 0)
+        self.assertEqual(kinds(ports.sent), ['echo', 'echo', 'echo', (0xbe, bytes([1, 32])), 'echo'])
+        tokens = [received(x)[3] for x in ports.sent if received(x)[2] == os_control.ECHO]
+        self.assertEqual(len(set(tokens)), 4)  # an answer to an earlier echo never stands for a later one
+        self.assertLess(sum(waits), 2 * os_control.RESEND_SECONDS + 0.1)
 
     def test_no_answer_fails_within_the_bound(self):
         code, ports, waits = self.run_main(['synth', '--track', '1', '--engine', 'organ'], FakePorts(answer=False))
         self.assertEqual(code, 1)
         self.assertTrue(ports.closed)
-        self.assertEqual(len(ports.sent), 1)  # nothing that matters is sent over a link that does not answer
+        self.assertEqual(set(kinds(ports.sent)), {'echo'})  # nothing that matters is sent over a link that does not answer
         self.assertLessEqual(sum(waits), os_control.REPLY_SECONDS + 0.01)
 
     def test_replies(self):

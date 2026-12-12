@@ -44,6 +44,6 @@ int main() {
     CHECK(ask(opxy_dev::screen_type, 480 * 216 - 3) && sent_bytes == 8 + 6 && half(sent + 12) == at(479, 215));
     // Past the end: a header and no pixels. Other types and malformed requests get no answer.
     CHECK(ask(opxy_dev::screen_type, 480 * 216) && sent_bytes == 8);
-    CHECK(!ask(opxy_dev::screen_type + 1, 0) && !ask(opxy_dev::screen_type, 0, 3) && !ask(opxy_dev::screen_type, 0, 5));
+    CHECK(!ask(0xdf, 0) && !ask(opxy_dev::screen_type, 0, 3) && !ask(opxy_dev::screen_type, 0, 5));
     return 0;
 }
