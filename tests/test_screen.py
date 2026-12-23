@@ -7,7 +7,7 @@ import zlib
 from opxy_dev import control, screen
 from test_control import Clock, from_os, received
 
-WIDTH, HEIGHT = 480, 216
+WIDTH, HEIGHT = 480, 222
 PIXELS = [(i * 37 + 11) & 0xffff for i in range(WIDTH * HEIGHT)]
 
 

@@ -1,7 +1,7 @@
 // The screen request (opxy-dev screenshot): the computer asks for the visible pixels from a given index,
 // row by row from the top left, and each answer carries as many as fit in one message.
 #pragma once
-#include <opxy/extension.hpp>
+#include <opxy/extension/Extension.hpp>
 
 namespace opxy { namespace extensions { namespace opxy_dev {
 const u32 screen_type = 0xd0;  // request [first: u32]; answer [first: u32][width: u16][height: u16][RGB565 pixels]

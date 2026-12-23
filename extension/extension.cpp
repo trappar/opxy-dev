@@ -1,5 +1,5 @@
 // Dev mod: the device side of opxy-dev (README.md). It answers the computer's requests over USB MIDI.
-#include <opxy/extension.hpp>
+#include <opxy/extension/Extension.hpp>
 #include "pattern.hpp"
 #include "remote.hpp"
 #include "screen.hpp"
@@ -36,7 +36,6 @@ u32 project_name(char* out, u32 most) {
 // Constant addresses only: the stock loader runs no static constructors.
 Stock stock = {
     reinterpret_cast<volatile u8* const*>(0x840706cc),
-    reinterpret_cast<const volatile u8*>(0x840a0534),
     reinterpret_cast<const volatile u32*>(0x8400b9d0),
     reinterpret_cast<const volatile u32*>(0x080238bc),
     reinterpret_cast<const volatile u32*>(0x0801eae4),
@@ -62,15 +61,21 @@ Transport transport;
 namespace {
 u8 answer[host_reply_bytes];
 
+// Open-XY's full memory build moves the stock OS, and this module with it, below 0x84000000. The addresses above
+// are then wrong, so only the screenshot, which goes through the SDK, is answered.
+bool stock_in_place() { return reinterpret_cast<__UINTPTR_TYPE__>(&transport) >= 0x84000000u; }
+
 void context(const Context& now) {
     transport.seen = true;
     transport.playing = now.playing;
+    transport.track = now.recording.track;
     transport.pattern = now.recording.pattern;
 }
 
 void host_message(const HostMessage& message, const HostServices& services) {
     u32 bytes = 0;
     if (message.type == screen_type) bytes = screen_answer(services.screen(), message.payload, message.bytes, answer);
+    else if (!stock_in_place()) return;
     else if (message.type == remote_type) bytes = remote_answer(message.payload, message.bytes, answer);
     else if (message.type == state_type) bytes = state_answer(message.payload, message.bytes, answer);
     else if (message.type == pattern_type) bytes = pattern_answer(message.payload, message.bytes, answer);

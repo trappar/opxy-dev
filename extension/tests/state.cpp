@@ -33,7 +33,7 @@ bool is(const u8* at, const char* text) {
     return true;
 }
 
-u8 selected = 2, shift = 0;
+u8 shift = 0;
 u32 screen = 0, instrument_page = 1, aux_page = 0;
 u16 voices = 3 | 24 << 5;
 u8 objects[opxy_dev::tracks][opxy_dev::track_values + 32];
@@ -75,7 +75,6 @@ void row(u32 index, const char* name, u32 heap) {
 
 int main() {
     using opxy_dev::stock;
-    stock.selected_track = &selected;
     stock.screen = &screen;
     stock.instrument_page = &instrument_page;
     stock.aux_page = &aux_page;
@@ -95,14 +94,15 @@ int main() {
     // The summary.
     const u8 summary[] = {0, 0};
     CHECK(ask(summary, 2) && sent[0] == 0 && sent[1] == 0);
-    CHECK(sent[2] == 2 && sent[3] == 0 && sent[4] == 1 && sent[5] == 0 && sent[6] == 0);
+    CHECK(sent[2] == 0 && sent[3] == 0 && sent[4] == 1 && sent[5] == 0 && sent[6] == 0);
     CHECK(sent[7] == 3 && sent[8] == 24 && is(sent + 9, "my project") && sent[20] == 0 && sent_bytes == 9 + 11 + 5);
-    // After a context event: playing, and the pattern's token.
+    // After a context event: the selected track, playing, and the pattern's token.
     Context playing = {};
     playing.playing = true;
+    playing.recording.track = 14;
     playing.recording.pattern = 0x84a01234;
     opxy_dev::hooks.context(playing);
-    CHECK(ask(summary, 2) && sent[20] == 2 && word(sent + 21) == 0x84a01234);
+    CHECK(ask(summary, 2) && sent[2] == 14 && sent[20] == 2 && word(sent + 21) == 0x84a01234);
     playing.playing = false;
     opxy_dev::hooks.context(playing);
     CHECK(ask(summary, 2) && sent[20] == 1);

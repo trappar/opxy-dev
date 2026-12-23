@@ -2,7 +2,7 @@
 // one OS release: an extension for others names no stock address (Open-XY's docs/extensions.md).
 // Each address is a pointer here, so host tests point it at their own memory.
 #pragma once
-#include <opxy/extension.hpp>
+#include <opxy/extension/Extension.hpp>
 
 namespace opxy { namespace extensions { namespace opxy_dev {
 // The MIDI router (its pointer at 0x840706cc): 8 port records of 0x6c bytes from +4, each in use when
@@ -27,7 +27,6 @@ const u32 row_bytes = 72;
 
 struct Stock {
     volatile u8* const* midi;            // 0x840706cc
-    const volatile u8* selected_track;   // 0x840a0534, 0..15
     const volatile u32* screen;          // 0x8400b9d0: the controller on screen (8c094178)
     const volatile u32* instrument_page; // 0x080238bc: M1..M4 as 0..3 on tracks 1..8
     const volatile u32* aux_page;        // 0x0801eae4: M1..M4 as 0..3 on the auxiliary tracks

@@ -37,8 +37,15 @@ Build your firmware with Open-XY, adding the extension beside your machine (Open
 python sdk.py build --machine ../mymachine --extension ../opxy-dev/extension --stock-os "STOCK" --out ../builds/mine-001
 ```
 
-`python sdk.py test --extension ../opxy-dev/extension` runs its host tests. It needs an Open-XY SDK with the
-`host_message` event: [trappar/open-xy](https://github.com/trappar/open-xy) `staging` until it reaches upstream.
+`python sdk.py test --extension ../opxy-dev/extension` runs its host tests. The dev mod is an SDK 2.x extension and
+uses the experimental `host_message` event (`"experimental": ["hostMessage"]` in `extension.json`). Until that event is
+in Open-XY's own `staging`, build with the
+[`pr/host-message`](https://github.com/trappar/open-xy/tree/pr/host-message) branch of trappar/open-xy.
+
+Build with the standard memory layout. Open-XY's experimental full memory (`--memory full`) moves the stock OS, and the
+dev mod names stock addresses: in such a build it answers only `screenshot`. `state` and `pattern` fail as if the dev mod
+weren't in the build, and `key` needs `op1.dev`, as without the dev mod. `synth` and `note` are the OS's own messages and
+don't need it.
 
 ## Commands
 
@@ -51,7 +58,7 @@ opxy-dev state [--patches]                      # needs the dev mod in the build
 opxy-dev pattern --track 1 [--pattern 2]         # needs the dev mod in the build
 ```
 
-- `screenshot` saves what the OP-XY's screen shows as a 480 x 216 PNG, whatever page is up (stock or a mod's). It takes
+- `screenshot` saves what the OP-XY's screen shows as a 480 x 222 PNG, whatever page is up (stock or a mod's). It takes
   about a quarter of a second. The dev mod reads the frame the OS finished drawing last; audio and the UI keep running
   while it is read. Each request (te-serial type `0xd0`, payload: the first pixel as a little-endian `u32`) is answered
   with that index, the width and height (`u16` each) and up to 120 RGB565 pixels, row by row from the top left; the host
@@ -109,7 +116,7 @@ opxy-dev pattern --track 1 [--pattern 2]         # needs the dev mod in the buil
   pages (M1-M4; on tracks 1-8: engine, envelope, filter, LFO). `screen` is the controller on screen, named when it is
   known. `list` is the list stock's browser shows (FX I's effect list, for one), with the highlighted entry, else
   `null`. `values` are the eight words stock keeps for the track's page controls (Q31: 2147483647 is the top of a
-  control's range). `voices` is what the developer readout shows as `v n/m`. `transport` and `pattern` come from the
+  control's range). `voices` is what the developer readout shows as `v n/m`. `track`, `transport` and `pattern` come from the
   context event the SDK sends the dev mod with each change: `"playing"` or `"stopped"`, and the address of the pattern
   the context's track plays, as a hex token that changes when the pattern does (both `null` until the first event).
   Auxiliary tracks 9-14 have no engine or player of their own here. `--patches` adds each instrument track's `patch`: the JSON stock's own patch dump sends
