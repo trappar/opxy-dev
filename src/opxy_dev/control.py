@@ -281,7 +281,8 @@ def select_pattern(parser, args, open_ports, sleep, clock):
         finally:
             ports.close()
         if answer is None:
-            raise RuntimeError('No answer to the pattern request: the build needs the dev mod (see the README)')
+            raise RuntimeError('No answer to the pattern request: the build needs the dev mod, and one that '
+                               'knows its memory layout (see the README)')
         if len(answer) != 4:
             raise ValueError('Malformed pattern answer')
     except (ValueError, RuntimeError, OSError) as error:

@@ -32,6 +32,7 @@ bool ask(u32 type, u32 first, u32 bytes = 4) {
 }
 
 int main() {
+    opxy_dev::layout = opxy_dev::standard_layout;  // found: no request here reads stock
     for (u32 i = 0; i < 480 * 256; ++i) pixels[i] = static_cast<u16>(i * 7 + 3);
     // The first answer: the top row from the left, as many pixels as fit in one message.
     CHECK(ask(opxy_dev::screen_type, 0) && sent_type == opxy_dev::screen_type);

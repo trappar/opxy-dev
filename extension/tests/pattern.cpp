@@ -42,6 +42,7 @@ void select_pattern(u32 t, u32 p) {
 
 int main() {
     using opxy_dev::stock;
+    opxy_dev::layout = opxy_dev::standard_layout;  // found: stock is the pointers set here
     stock.project = &project;
     stock.at = at;
     stock.select_pattern = select_pattern;

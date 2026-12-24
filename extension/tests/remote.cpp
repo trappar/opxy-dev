@@ -31,6 +31,7 @@ void add(u32 port, u32 id, u32 flags) { word(port, 0) = 1; word(port, 4) = id; w
 
 int main() {
     const u8 on[] = {1}, off[] = {0}, bad[] = {2, 0};
+    opxy_dev::layout = opxy_dev::standard_layout;  // found: stock is the pointers set here
     // No router yet: nothing switched.
     opxy_dev::stock.midi = &router_pointer;
     CHECK(ask(on, 1) && sent_type == opxy_dev::remote_type && sent_bytes == 1 && sent[0] == 0);

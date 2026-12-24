@@ -42,10 +42,11 @@ uses the experimental `host_message` event (`"experimental": ["hostMessage"]` in
 in Open-XY's own `staging`, build with the
 [`pr/host-message`](https://github.com/trappar/open-xy/tree/pr/host-message) branch of trappar/open-xy.
 
-Build with the standard memory layout. Open-XY's experimental full memory (`--memory full`) moves the stock OS, and the
-dev mod names stock addresses: in such a build it answers only `screenshot`. `state` and `pattern` fail as if the dev mod
-weren't in the build, and `key` needs `op1.dev`, as without the dev mod. `synth` and `note` are the OS's own messages and
-don't need it.
+Every command works with Open-XY's standard memory and with its experimental full memory (`--memory full`), which moves
+the stock OS: the dev mod checks where the OS is before the first request that needs it (`extension/place.hpp`). In a
+build that puts it anywhere else, the dev mod answers only `screenshot`: `state` and `pattern` fail, and `key` needs
+`op1.dev`, as without the dev mod. `OPEN_XY=../open-xy uv run pytest` also compares the dev mod's addresses with that
+Open-XY's full memory layout.
 
 ## Commands
 

@@ -40,7 +40,8 @@ def _text(payload, at):
 
 def _check(payload, request, least):
     if payload is None:
-        raise RuntimeError('No answer to the state request: the build needs the dev mod (see the README)')
+        raise RuntimeError('No answer to the state request: the build needs the dev mod, and one that '
+                           'knows its memory layout (see the README)')
     if payload[:2] != request[:2] or len(payload) < least:
         raise ValueError('Malformed state answer')
 
@@ -131,7 +132,8 @@ def read_patch(ports, track, sleep, clock, seconds=PATCH_SECONDS):
         if answered and patch is not None:
             return patch
     if not answered:
-        raise RuntimeError('No answer to the patch request: the build needs the dev mod (see the README)')
+        raise RuntimeError('No answer to the patch request: the build needs the dev mod, and one that '
+                           'knows its memory layout (see the README)')
     return None
 
 

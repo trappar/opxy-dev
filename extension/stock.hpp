@@ -1,6 +1,7 @@
 // What the dev mod reads and writes in the stock 1.2.1 OS, by address. The dev mod is a tool for
 // one OS release: an extension for others names no stock address (Open-XY's docs/extensions.md).
-// Each address is a pointer here, so host tests point it at their own memory.
+// Each address is a pointer here, so host tests point it at their own memory. The numbers are stock's own layout;
+// extension.cpp fills the pointers in through place() (place.hpp), which knows where full memory puts them.
 #pragma once
 #include <opxy/extension/Extension.hpp>
 

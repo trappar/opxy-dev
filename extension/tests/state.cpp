@@ -75,6 +75,7 @@ void row(u32 index, const char* name, u32 heap) {
 
 int main() {
     using opxy_dev::stock;
+    opxy_dev::layout = opxy_dev::standard_layout;  // found: stock is the pointers set here
     stock.screen = &screen;
     stock.instrument_page = &instrument_page;
     stock.aux_page = &aux_page;
