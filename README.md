@@ -6,15 +6,16 @@ It has two parts:
 
 - the host command line `opxy-dev`, which drives a running OP-XY OS over its USB MIDI port: pick a track's synth engine,
   play a note, press keys, take a screenshot, read the OS's state;
-- the dev mod itself, an [Open-XY extension](https://github.com/etcetc000/open-xy/blob/staging/docs/extensions.md) in
-  [`extension/`](extension), which answers the computer's requests on the device. `screenshot` and `state` need it, and
-  `key` needs it or stock's developer marker (below); `synth` and `note` use messages the stock OS already understands,
-  so they work on any OP-XY running its OS (stock 1.2.1 or an Open-XY build).
+- the dev mod, which answers the computer's requests on the device. It is now part of Open-XY, as
+  [`extensions/dev`](https://github.com/etcetc000/open-xy/blob/staging/docs/dev-tools.md). `screenshot`, `state` and
+  `pattern` need it, and `key` needs it or stock's developer marker (below); `synth` and `note` use messages the stock
+  OS already understands, so they work on any OP-XY running its OS (stock 1.2.1 or an Open-XY build).
+
+Open-XY has the same commands built in, as `python sdk.py dev`. This tool is for using them without an Open-XY checkout.
 
 The dev mod builds on what the stock OS already has for its developers rather than redoing it: `key` uses stock's MIDI
 remote mode, and `state --patches` stock's patch dump. The dev mod only switches them on without stock's developer
-marker, and reads the UI state stock has no message for. It is written for stock OS 1.2.1 and names its addresses
-(`extension/stock.hpp`).
+marker, and reads the UI state stock has no message for. It is written for stock OS 1.2.1.
 
 Everything works with or without XY Forever installed.
 
@@ -30,15 +31,14 @@ From a checkout: `uv sync`, then `uv run opxy-dev ...`. Tests: `uv run pytest`.
 
 ## Put the dev mod in your build
 
-Build your firmware with Open-XY, adding the extension beside your machine (Open-XY's
-[build guide](https://github.com/etcetc000/open-xy/blob/staging/docs/build.md)):
+In an Open-XY checkout (`staging`), add `extensions/dev` beside your machine:
 
 ```sh
-python sdk.py build --machine ../mymachine --extension ../opxy-dev/extension --stock-os "STOCK" --out ../builds/mine-001
+python sdk.py build --machine ../mymachine --extension extensions/dev --stock-os "STOCK" --out ../builds/mine-001
 ```
 
-`python sdk.py test --extension ../opxy-dev/extension` runs its host tests. It needs an Open-XY SDK with the
-`host_message` event: [trappar/open-xy](https://github.com/trappar/open-xy) `staging` until it reaches upstream.
+No Open-XY release or website build holds it. The [`extension/`](extension) folder here is the older, separate version,
+from before it was part of Open-XY. Don't use it for new builds.
 
 ## Commands
 
